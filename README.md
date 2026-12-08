@@ -90,6 +90,28 @@ archives (`.apkm` / `.xapk` / `.apks`), and directory batches.
    `APP_SWITCH_DELAY_TIME` (the 5s lock after Home). Redirect drops from ~4.5s to
    ~150ms; the Fire launcher never renders.
 
+On the tablet, the helper keeps an ongoing notification, **Home → _launcher_**:
+
+- Tap it to open the **Home picker**, which lists every installed app that
+  registers a Home screen (a launcher, or e.g. Home Assistant in launcher mode).
+  Picking one makes it the target at once. The picker is also in the app drawer.
+- Expand it for a one-tap **Back to _previous launcher_**, the way out if the
+  current Home app misbehaves. The notification shade still opens over
+  full-screen apps.
+- The stock **Amazon launcher** is in the picker too, behind a password set on
+  the tablet (salted PBKDF2; 5 wrong tries lock it for 60 s). While it is the
+  target the redirect stands aside. The notification action and the no-UI path
+  below never switch to it.
+- If the target can't be started (uninstalled, say), Home falls back to the
+  previous launcher instead of staying on the Fire launcher.
+
+A target set with `apply --launcher` still wins over a choice made on the
+tablet. Without the UI, over ADB:
+`am start -n <helper>/<helper>.PickerActivity --es pick <pkg>/<activity>`.
+Forgot the password: `adb shell pm clear <helper>` clears it (and the tablet-side
+choices, and Android drops the accessibility service on clear), then re-run
+`apply launcher_swap`.
+
 Side effects: the long-press-Home / assist gesture does nothing while active; a
 Fire OS update resets the settings (re-run the mod). `revert` clears everything
 and uninstalls the helper.
@@ -98,8 +120,8 @@ Helper source: [`shared/launcher_swap/helper/`](embertools/shared/launcher_swap/
 No APK is shipped; it's built on your machine (Gradle-free: aapt2 + javac + d8 +
 apksigner, with a persistent debug key so rebuilds stay `install -r`-compatible).
 The helper's package name is **randomised per machine** (`~/.embertools/helper_id`)
-so a manufacturer launcher blacklist has no fixed name to match. The app also
-has no drawer icon and a generic label.
+so a manufacturer launcher blacklist has no fixed name to match. Its label is
+generic ("Device Assistant"); its one drawer entry is the Home picker.
 
 ## Contributing
 
