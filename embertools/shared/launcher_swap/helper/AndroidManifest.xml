@@ -14,11 +14,26 @@
         android:label="Device Assistant"
         android:supportsRtl="true">
 
-        <!-- No LAUNCHER category on purpose: the app has no drawer icon and no
-             recognisable name. embertools starts it explicitly via `am start -n`. -->
+        <!-- No LAUNCHER category here on purpose (PickerActivity has the drawer
+             entry). embertools starts it explicitly via `am start -n`. -->
         <activity
             android:name=".MainActivity"
             android:exported="true" />
+
+        <!-- The Home picker: from the notification or the
+             app drawer (it has a LAUNCHER entry so it can be found without ADB). -->
+        <activity
+            android:name=".PickerActivity"
+            android:label="@string/picker_label"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".RedirectService"

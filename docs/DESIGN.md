@@ -93,6 +93,14 @@ stubs the metadata parser requires (`supportsAssist=false` so the assist gesture
 just no-ops). `revert` clears the settings, waits for VIMS to drop the uid, and
 uninstalls the helper.
 
+On the tablet the target is chosen in `PickerActivity` (opened from the
+helper's ongoing notification or its drawer entry) and kept in the helper's
+SharedPreferences; a newer target in `/data/local/tmp/embertools_target` (a
+fresh `apply`) wins over it. The stock launcher is selectable only behind a
+password (`Lock`). `onServiceConnected` only nudges to the target within 3 min
+of boot: the service also reconnects on any accessibility re-bind (e.g. a
+`uiautomator` run), and must not pull the launcher over the app in use then.
+
 **Known limits:** assist/long-press-Home does nothing while active; a Fire OS
 update wipes the secure settings (re-run the mod); Fire OS 8 needs a variant
 (BAL rules + the "restricted setting" accessibility gate).

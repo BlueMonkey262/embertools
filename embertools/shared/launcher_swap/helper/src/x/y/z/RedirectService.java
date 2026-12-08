@@ -2,72 +2,74 @@ package x.y.z;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
-import android.content.Intent;
 import android.os.Handler;
 import android.os.Message;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
-
 /**
  * Watches for a stock OEM launcher coming to the foreground and immediately
- * starts the user's chosen launcher instead.
+ * starts the chosen launcher instead (see Targets for where the choice lives).
  *
  * The redirect is only instant because this app also holds the voice-interaction
  * ("assistant") role -- that puts its uid in
  * ActivityManagerService.mAllowAppSwitchUids, exempting it from the ~5s
  * post-Home app-switch lock (AOSP APP_SWITCH_DELAY_TIME).  See AssistShimService.
+ *
+ * While connected it keeps an ongoing notification (StatusNotification) that
+ * names the current target and opens the picker.
  */
 public class RedirectService extends AccessibilityService implements Handler.Callback {
 
     static final String TAG = "HomeRedirect";
-    static final String TARGET_FILE = "/data/local/tmp/embertools_target";
-
-    static final Set<String> BLOCKED = new HashSet<String>(Arrays.asList(
-            "com.amazon.firelauncher",
-            "com.amazon.tv.launcher",
-            "com.android.launcher3"
-    ));
-
-    static String TARGET = "app.lawnchair";
-    static String TARGET_ACTIVITY = "app.lawnchair.LawnchairLauncher";
 
     static final int MSG_RETRY = 1;
     static final long[] RETRIES = { 60, 180, 400, 900 };
 
+    /** The service also reconnects whenever accessibility is re-bound (e.g. a
+     *  uiautomator run); only nudge to the target on a connect this soon after
+     *  boot, when the stock launcher is the screen that is showing. */
+    static final long BOOT_NUDGE_WINDOW_MS = 3 * 60 * 1000;
+
+    private static RedirectService instance;
+
     private Handler handler;
+    private ComponentName target;
     private long lastLaunch = 0L;
     private int gen = 0;
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        instance = this;
         handler = new Handler(getMainLooper(), this);
-        loadTarget();
-        Log.i(TAG, "connected target=" + TARGET);
-        // Cold boot: the OEM launcher may already be in front before we bound
-        // (no window event to react to), so nudge once now.
-        handler.sendMessageDelayed(handler.obtainMessage(MSG_RETRY, gen, 0), 400);
+        reload();
+        Log.i(TAG, "connected target=" + target);
+        if (SystemClock.elapsedRealtime() < BOOT_NUDGE_WINDOW_MS) {
+            // Cold boot: the OEM launcher may already be in front before we bound
+            // (no window event to react to), so nudge once now.
+            handler.sendMessageDelayed(handler.obtainMessage(MSG_RETRY, gen, 0), 400);
+        }
     }
 
-    private void loadTarget() {
-        try {
-            File f = new File(TARGET_FILE);
-            if (!f.canRead()) return;
-            BufferedReader r = new BufferedReader(new FileReader(f));
-            String p = r.readLine();
-            String a = r.readLine();
-            r.close();
-            if (p != null && p.trim().length() > 0) TARGET = p.trim();
-            if (a != null && a.trim().length() > 0) TARGET_ACTIVITY = a.trim();
-        } catch (Exception ignored) { }
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        if (instance == this) instance = null;
+        StatusNotification.cancel(this);
+        return super.onUnbind(intent);
+    }
+
+    /** Re-read the target and refresh the notification. Called after a switch. */
+    void reload() {
+        target = Targets.current(this);
+        StatusNotification.show(this);
+    }
+
+    /** Tell a running service that the target changed (no-op if not running). */
+    static void targetChanged() {
+        RedirectService s = instance;
+        if (s != null) s.reload();
     }
 
     @Override
@@ -78,12 +80,12 @@ public class RedirectService extends AccessibilityService implements Handler.Cal
         String pkg = event.getPackageName().toString();
         if (pkg.equals(getPackageName())) return;
 
-        if (pkg.equals(TARGET)) {
+        if (target != null && pkg.equals(target.getPackageName())) {
             gen++;
             handler.removeMessages(MSG_RETRY);
             return;
         }
-        if (!BLOCKED.contains(pkg)) return;
+        if (!Targets.BLOCKED.contains(pkg)) return;
 
         long now = SystemClock.uptimeMillis();
         if (now - lastLaunch < 40) return;
@@ -104,15 +106,12 @@ public class RedirectService extends AccessibilityService implements Handler.Cal
     }
 
     private void launchTarget() {
-        try {
-            Intent i = new Intent(Intent.ACTION_MAIN);
-            i.addCategory(Intent.CATEGORY_LAUNCHER);
-            i.setComponent(new ComponentName(TARGET, TARGET_ACTIVITY));
-            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            startActivity(i);
-        } catch (Exception e) {
-            Log.w(TAG, "launch failed", e);
-        }
+        if (Targets.launch(this, target)) return;
+        // Target missing (uninstalled?) or refusing to start: fall back to the
+        // previous choice rather than leaving the user on the stock launcher.
+        ComponentName prev = Targets.previous(this);
+        Log.w(TAG, "could not start " + target + ", trying " + prev);
+        if (prev != null && Targets.installed(this, prev)) Targets.launch(this, prev);
     }
 
     @Override
